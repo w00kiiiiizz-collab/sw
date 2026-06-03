@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>주유소 가격 비교 프리미엄 대시보드</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=c99745c9473bd0c459fb82836ed0017f"></script>
+    <link rel="stylesheet" href="app.css">
+</head>
+<body class="bg-slate-50 font-sans text-slate-800 antialiased h-screen flex flex-col overflow-hidden">
+
+    <header class="bg-white border-b border-slate-200 h-16 flex items-center justify-between px-6 z-10 shrink-0">
+        <div class="flex items-center gap-2">
+            <span class="text-2xl">⛽</span>
+            <h1 class="font-bold text-lg tracking-tight text-slate-900">내 주변 주유소 실시간 가격 비교</h1>
+        </div>
+    </header>
+
+    <main class="flex flex-1 overflow-hidden relative">
+        <section class="w-full md:w-[420px] bg-white border-r border-slate-200 flex flex-col h-full z-10 shadow-sm shrink-0">
+            <div class="p-4 border-b border-slate-100 flex flex-col gap-4 bg-slate-50/50">
+                <div class="flex p-1 bg-slate-200/70 rounded-xl gap-1">
+                    <button onclick="changeProd('B034', this)" class="prod-btn flex-1 py-2 text-sm font-bold rounded-lg transition-all shadow-sm bg-blue-600 text-white">고급휘발유</button>
+                    <button onclick="changeProd('B027', this)" class="prod-btn flex-1 py-2 text-sm font-medium text-slate-600 rounded-lg transition-all hover:text-slate-900">휘발유</button>
+                    <button onclick="changeProd('D047', this)" class="prod-btn flex-1 py-2 text-sm font-medium text-slate-600 rounded-lg transition-all hover:text-slate-900">경유</button>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 bg-white px-4 py-2.5 rounded-xl border border-slate-200 shadow-sm">
+                    <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">🗺️ 검색 반경 설정</span>
+                    <select id="radius-select" onchange="changeRadius(this.value)" class="text-sm font-bold bg-transparent border-none text-blue-600 focus:outline-none cursor-pointer">
+                        <option value="3">3 km 이내</option>
+                        <option value="5" selected>5 km 이내 (기본)</option>
+                        <option value="10">10 km 이내</option>
+                        <option value="20">20 km 이내</option>
+                        <option value="30">30 km 이내</option>
+                    </select>
+                </div>
+
+                <button onclick="getMyLocation()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 px-4 rounded-xl shadow-md flex items-center justify-center gap-2 text-sm">
+                    <span>📍</span> 현재 내 주변 주유소 검색
+                </button>
+                <div class="flex items-center justify-between pt-1">
+                    <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">검색 결과</span>
+                    <div class="flex gap-1">
+                        <button id="sort-distance" onclick="setSort('distance')" class="sort-btn text-xs font-bold px-3 py-1 rounded-md bg-slate-200 text-slate-800">거리순</button>
+                        <button id="sort-price" onclick="setSort('price')" class="sort-btn text-xs font-medium px-3 py-1 rounded-md text-slate-500 hover:bg-slate-100">가격순</button>
+                    </div>
+                </div>
+            </div>
+            <div id="station-list" class="flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar">
+                <div class="text-center py-12 text-slate-400 text-sm flex flex-col items-center justify-center gap-3">
+                    <span class="text-3xl opacity-60">🔍</span>
+                    <p>위의 버튼을 눌러 주변 주유소를 검색하세요.</p>
+                </div>
+            </div>
+        </section>
+        <section id="map" class="flex-1 h-full bg-slate-100 relative"></section>
+    </main>
+
+    <script>
+        let currentProd = 'B034'; let currentSort = 'distance'; let map; let markers = []; let currentStationsData = []; let activeOverlay = null;
+        let userLat = null; let userLng = null; let myLocationOverlay = null;
+        // 반경 전역 변수 추가 (기본값 5)
+        let currentRadius = 5; 
+
+        const brandMeta = { 'SKE': { name: 'SK에너지', color: 'bg-red-500 text-white' }, 'GSC': { name: 'GS칼텍스', color: 'bg-cyan-600 text-white' }, 'SOL': { name: 'S-OIL', color: 'bg-amber-500 text-white' }, 'HDO': { name: 'HD현대오일뱅크', color: 'bg-blue-800 text-white' }, 'RTC': { name: '알뜰주유소', color: 'bg-lime-600 text-white' } };
+
+        window.onload = function() {
+            map = new kakao.maps.Map(document.getElementById('map'), { center: new kakao.maps.LatLng(37.5665, 126.9780), level: 4 });
+        };
+
+        function changeProd(prodcd, btn) {
+            currentProd = prodcd;
+            document.querySelectorAll('.prod-btn').forEach(b => b.className = "prod-btn flex-1 py-2 text-sm font-medium text-slate-600 rounded-lg transition-all hover:text-slate-900");
+            btn.className = "prod-btn flex-1 py-2 text-sm font-bold rounded-lg transition-all shadow-sm bg-blue-600 text-white";
+            if(userLat && userLng) getMyLocation();
+        }
+
+        // 반경이 변경되었을 때 즉시 재조회하는 함수 추가
+        function changeRadius(val) {
+            currentRadius = parseInt(val);
+            if(userLat && userLng) getMyLocation();
+        }
+
+        function setSort(type) {
+            currentSort = type;
+            document.querySelectorAll('.sort-btn').forEach(b => b.className = "sort-btn text-xs font-medium px-3 py-1 rounded-md text-slate-500 hover:bg-slate-100");
+            document.getElementById(`sort-${type}`).className = "sort-btn text-xs font-bold px-3 py-1 rounded-md bg-slate-200 text-slate-800";
+            renderList();
+        }
+
+        function getMyLocation() {
+            const listEl = document.getElementById('station-list');
+            listEl.innerHTML = `<div class="flex items-center justify-center py-12"><div class="animate-spin rounded-full h-8 w-8 border-b-2 border-slate-900"></div></div>`;
+            if (!navigator.geolocation) return alert("GPS 미지원 브라우저");
+
+            navigator.geolocation.getCurrentPosition(function(pos) {
+                userLat = pos.coords.latitude; userLng = pos.coords.longitude;
+                const userPos = new kakao.maps.LatLng(userLat, userLng);
+                map.setCenter(userPos);
+
+                if(myLocationOverlay) myLocationOverlay.setMap(null);
+                myLocationOverlay = new kakao.maps.CustomOverlay({
+                    position: userPos,
+                    content: '<div class="bg-red-600 text-white text-[11px] font-black px-3 py-1.5 rounded-full shadow-xl border-2 border-white flex items-center gap-1 animate-bounce">🚨 내 위치</div>',
+                    yAnchor: 1.5
+                });
+                myLocationOverlay.setMap(map);
+
+                // [업그레이드] 서버에 상욱님이 선택한 반경 파라미터(&radius=)를 실어서 요청합니다!
+                fetch(`/api/stations?lat=${userLat}&lng=${userLng}&prodcd=${currentProd}&radius=${currentRadius}`)
+                    .then(res => res.json())
+                    .then(data => {
+                        currentStationsData = data.RESULT && data.RESULT.OIL ? data.RESULT.OIL : [];
+                        renderData();
+                    })
+                    .catch(() => { listEl.innerHTML = `<p class="text-center text-red-500 py-8">조회 실패</p>`; });
+            }, () => alert("위치 권한을 허용해주세요!"));
+        }
+
+        function renderData() {
+            markers.forEach(m => m.setMap(null)); markers = []; if(activeOverlay) activeOverlay.setMap(null);
+            if(currentStationsData.length === 0) { document.getElementById('station-list').innerHTML = `<p class="text-center text-slate-400 py-12">주유소가 없습니다.</p>`; return; }
+
+            const bounds = new kakao.maps.LatLngBounds();
+            if(userLat && userLng) { bounds.extend(new kakao.maps.LatLng(userLat, userLng)); }
+
+            currentStationsData.forEach((st) => {
+                const pos = new kakao.maps.LatLng(parseFloat(st.Y), parseFloat(st.X));
+                bounds.extend(pos);
+
+                const marker = new kakao.maps.Marker({ position: pos, map: map }); markers.push(marker);
+                const meta = brandMeta[st.POLL_DIV_CD] || { name: '주유소', color: 'bg-slate-600 text-white' };
+                
+                const naviUrl = `https://map.kakao.com/link/to/${encodeURIComponent(st.OS_NM)},${st.Y},${st.X}`;
+                const content = document.createElement('div');
+                content.className = "custom-overlay shadow-xl border border-slate-200 bg-white rounded-xl overflow-hidden";
+                content.innerHTML = `
+                    <div class="flex items-center justify-between px-3 py-2 ${meta.color} font-bold text-xs">
+                        <span>${meta.name}</span>
+                        <button onclick="closeOverlay()" class="text-sm font-normal">✕</button>
+                    </div>
+                    <div class="p-3 text-slate-700 text-xs flex flex-col gap-1">
+                        <h4 class="font-bold text-slate-900">${st.OS_NM}</h4>
+                        <p class="text-blue-600 font-bold text-sm">가격: ${st.PRICE.toLocaleString()}원</p>
+                        <p class="text-slate-400">거리: ${st.DISTANCE.toLocaleString()}m</p>
+                        <a href="${naviUrl}" target="_blank" class="mt-2 text-center bg-blue-50 hover:bg-blue-100 text-blue-700 py-1.5 rounded-lg font-bold transition-all block">🚙 카카오내비 실행</a>
+                    </div>`;
+
+                const overlay = new kakao.maps.CustomOverlay({ content: content, position: pos, yAnchor: 1.2 });
+                kakao.maps.event.addListener(marker, 'click', function() { if(activeOverlay) activeOverlay.setMap(null); overlay.setMap(map); activeOverlay = overlay; map.panTo(pos); });
+                st.clickMarker = () => { if(activeOverlay) activeOverlay.setMap(null); overlay.setMap(map); activeOverlay = overlay; map.panTo(pos); };
+            });
+            map.setBounds(bounds); renderList();
+        }
+
+        window.closeOverlay = function() { if(activeOverlay) { activeOverlay.setMap(null); activeOverlay = null; } };
+
+        function renderList() {
+            const listEl = document.getElementById('station-list'); listEl.innerHTML = '';
+            const sorted = [...currentStationsData].sort((a, b) => currentSort === 'price' ? a.PRICE - b.PRICE : a.DISTANCE - b.DISTANCE);
+
+            sorted.forEach((st, idx) => {
+                const meta = brandMeta[st.POLL_DIV_CD] || { name: '주유소', color: 'bg-slate-400 text-white' };
+                const card = document.createElement('div');
+                card.className = "p-4 bg-white border border-slate-100 rounded-xl shadow-sm hover:shadow-md cursor-pointer flex flex-col gap-2 relative group hover:border-slate-300";
+                const cheapestBadge = (currentSort === 'price' && idx === 0) ? `<span class="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] px-2 py-0.5 rounded-md font-bold">최저가</span>` : '';
+                
+                const naviUrl = `https://map.kakao.com/link/to/${encodeURIComponent(st.OS_NM)},${st.Y},${st.X}`;
+
+                card.innerHTML = `
+                    <div class="flex items-start justify-between" onclick="window.currentStationsData[${currentStationsData.indexOf(st)}].clickMarker()">
+                        <div class="flex flex-col gap-1">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="text-[10px] px-1.5 py-0.5 rounded font-bold ${meta.color}">${meta.name}</span>
+                                <h3 class="font-bold text-slate-900 text-sm group-hover:text-blue-600">${st.OS_NM}</h3>
+                                ${cheapestBadge}
+                            </div>
+                            <span class="text-xs text-slate-400">📞 ${st.TEL}</span>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between mt-1">
+                        <span class="text-lg font-black text-slate-900">${st.PRICE.toLocaleString()}<span class="text-xs font-medium text-slate-500"> 원/L</span></span>
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-semibold text-slate-500 bg-slate-100 px-2 py-1 rounded-md">🏃‍♂️ ${(st.DISTANCE / 1000).toFixed(2)} km</span>
+                            <a href="${naviUrl}" target="_blank" class="text-xs bg-slate-900 hover:bg-slate-800 text-white px-2.5 py-1.5 rounded-md font-bold transition-all block stop-prop">🚙 내비</a>
+                        </div>
+                    </div>`;
+                
+                card.querySelector('.stop-prop').addEventListener('click', (e) => e.stopPropagation());
+                listEl.appendChild(card);
+            });
+        }
+    </script>
+</body>
+</html>
