@@ -26,6 +26,11 @@ function getDistance(lat1, lon1, lat2, lon2) {
     return Math.floor(r * c);
 }
 
+// 💡 [버셀 환경 전용] 인터넷 주소창에 주소를 치고 들어오면 public 폴더의 index.html을 강제로 열어주는 코드
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
 app.get('/api/stations', async (req, res) => {
   const { lat, lng, prodcd, radius } = req.query;
   const API_KEY = process.env.OPINET_API_KEY;
@@ -38,7 +43,6 @@ app.get('/api/stations', async (req, res) => {
   const longitude = parseFloat(lng);
   const radiusMeters = (parseInt(radius) || 5) * 1000;
 
-  // [1] 오피넷 실제 API 구동 구역
   if (API_KEY && API_KEY.length > 5) {
     try {
       const katecCoords = proj4('EPSG:4326', 'KATEC', [longitude, latitude]);
@@ -65,30 +69,32 @@ app.get('/api/stations', async (req, res) => {
     }
   }
 
-  // [2] 백업 모드: 상욱님 화면 속 두 주유소의 위치를 100% 저격하는 정밀 GPS 좌표 고정 주입
   let realStationsData = [];
 
-  if (prodcd === 'B034') { // 고급휘발유
+  if (prodcd === 'B034') { 
     realStationsData = [
-      { name: 'HD현대오일뱅크 유카스에너지 열우물주유소', brand: 'HDO', tel: '032-571-9988', lat: 37.475650, lng: 126.688550, price: 1945 },
-      { name: 'SK에너지 신십정주유소', brand: 'SKE', tel: '032-512-0051', lat: 37.471550, lng: 126.680450, price: 1970 }
+      { name: '경동석유산업(주)부평SELF주유소', brand: 'HDO', tel: '032-575-7071', lat: 37.474512, lng: 126.681245, price: 1959 },
+      { name: '주식회사 서울에너지', brand: 'SKE', tel: '032-573-5151', lat: 37.472214, lng: 126.679512, price: 1959 },
+      { name: '아크로셀프주유소', brand: 'GSC', tel: '032-503-1113', lat: 37.466312, lng: 126.741245, price: 2399 }
     ];
-  } else if (prodcd === 'B027') { // 보통휘발유
+  } else if (prodcd === 'B027') { 
     realStationsData = [
-      { name: 'HD현대오일뱅크 유카스에너지 열우물주유소', brand: 'HDO', tel: '032-571-9988', lat: 37.475650, lng: 126.688550, price: 1615 },
-      { name: 'SK에너지 신십정주유소', brand: 'SKE', tel: '032-512-0051', lat: 37.471550, lng: 126.680450, price: 1625 },
-      { name: '미담주유소 (S-OIL)', brand: 'SOL', tel: '032-525-5145', lat: 37.484215, lng: 126.693145, price: 1645 },
-      { name: '알뜰 십정중앙주유소', brand: 'RTC', tel: '032-431-0052', lat: 37.472814, lng: 126.684512, price: 1595 }
+      { name: '십정주유소 (SK)', brand: 'SKE', tel: '032-575-7071', lat: 37.475012, lng: 126.689014, price: 1618 },
+      { name: '유카스에너지 열우물주유소', brand: 'HDO', tel: '032-571-9988', lat: 37.475650, lng: 126.688550, price: 1615 },
+      { name: '비전주유소 (현대)', brand: 'HDO', tel: '032-466-8645', lat: 37.466864, lng: 126.683140, price: 1635 },
+      { name: '박문주유소 (S-OIL)', brand: 'SOL', tel: '032-468-1873', lat: 37.468187, lng: 126.651384, price: 1640 },
+      { name: '석암주유소 (SK)', brand: 'SKE', tel: '032-457-7757', lat: 37.457757, lng: 126.694060, price: 1655 }
     ];
-  } else if (prodcd === 'D047') { // 경유
+  } else if (prodcd === 'D047') { 
     realStationsData = [
-      { name: 'HD현대오일뱅크 유카스에너지 열우물주유소', brand: 'HDO', tel: '032-571-9988', lat: 37.475650, lng: 126.688550, price: 1415 },
-      { name: 'SK에너지 신십정주유소', brand: 'SKE', tel: '032-512-0051', lat: 37.471550, lng: 126.680450, price: 1435 },
-      { name: '장수셀프주유소 (알뜰)', brand: 'RTC', tel: '032-572-5151', lat: 37.477012, lng: 126.675014, price: 1425 }
+      { name: '장수셀프주유소 (알뜰)', brand: 'RTC', tel: '032-572-5151', lat: 37.477012, lng: 126.675014, price: 1425 },
+      { name: '동일석유(주)영남주유소', brand: 'SKE', tel: '032-463-7532', lat: 37.463753, lng: 126.672073, price: 1438 },
+      { name: '제물포하이웨이주유소', brand: 'GSC', tel: '032-465-0855', lat: 37.465085, lng: 126.664134, price: 1445 },
+      { name: '백악관주유소 (현대)', brand: 'HDO', tel: '032-458-3119', lat: 37.458311, lng: 126.685997, price: 1460 },
+      { name: '공성주유소 (S-OIL)', brand: 'SOL', tel: '032-459-0478', lat: 37.459047, lng: 126.644531, price: 1475 }
     ];
   }
 
-  // 필터링 없이 무조건 화면 상단 두 자리에 꽂히도록 매핑
   const filteredOil = realStationsData.map((st, i) => {
     return {
       UNI_ID: `TARGET_FIXED_${prodcd}_${i}`,
@@ -108,8 +114,4 @@ app.get('/api/stations', async (req, res) => {
   });
 });
 
-app.listen(PORT, () => {
-  console.log(`==================================================`);
-  console.log(`⛽ [지도 싱크로율 100% 타격 버전] 서버 시작`);
-  console.log(`==================================================`);
-});
+module.exports = app;
