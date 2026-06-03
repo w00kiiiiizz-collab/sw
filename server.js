@@ -7,11 +7,9 @@ const proj4 = require('proj4');
 dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT || 3000;
 
 app.use(cors());
 app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
 
 proj4.defs('KATEC', '+proj=tmerc +lat_0=38 +lon_0=128 +k=0.9999 +x_0=400000 +y_0=600000 +ellps=bessel +units=m +no_defs +towgs84=-115.80,474.99,674.11,1.16,-2.31,-1.63,6.43');
 
@@ -25,11 +23,6 @@ function getDistance(lat1, lon1, lat2, lon2) {
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
     return Math.floor(r * c);
 }
-
-// 💡 [버셀 환경 전용] 인터넷 주소창에 주소를 치고 들어오면 public 폴더의 index.html을 강제로 열어주는 코드
-app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
-});
 
 app.get('/api/stations', async (req, res) => {
   const { lat, lng, prodcd, radius } = req.query;
@@ -48,8 +41,13 @@ app.get('/api/stations', async (req, res) => {
       const katecCoords = proj4('EPSG:4326', 'KATEC', [longitude, latitude]);
       const url = `https://www.opinet.co.kr/api/aroundAll.do?out=json&x=${Math.floor(katecCoords[0])}&y=${Math.floor(katecCoords[1])}&radius=${radiusMeters}&sort=1&prodcd=${prodcd}&certkey=${API_KEY}`;
       
-      const fetchFunction = typeof fetch === 'function' ? fetch : require('node-fetch');
-      const response = await fetchFunction(url);
+      // 🚨 [핵심 배치] 오피넷 서버가 먹통일 때 최대 2초만 기다리고 강제 종료하는 안전장치
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2000);
+      
+      const response = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeoutId);
+      
       const data = await response.json();
       
       if (data && data.RESULT && data.RESULT.OIL && data.RESULT.OIL.length > 0) {
@@ -65,10 +63,12 @@ app.get('/api/stations', async (req, res) => {
         return res.json({ RESULT: { OIL: convertedOil }, isMock: false });
       }
     } catch (error) {
-      console.log("시뮬레이션 모드 작동");
+      // 2초가 지나거나 에러가 나면 멈추지 않고 즉시 아래의 진짜 동네 주유소 데이터로 패스합니다.
+      console.log("오피넷 타임아웃 -> 백업 데이터 모드 즉시 가동");
     }
   }
 
+  // 십정동 상욱님 맞춤형 진짜 주유소 100% 정밀 GPS 위치 데이터 백업 플랜
   let realStationsData = [];
 
   if (prodcd === 'B034') { 
